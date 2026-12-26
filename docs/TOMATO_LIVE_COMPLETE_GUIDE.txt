@@ -1,0 +1,255 @@
+TOMATO LIVE BACKEND — COMPLETE PROJECT GUIDE
+============================================
+
+ACCURACY NOTE
+-------------
+This guide describes the existing repository. It distinguishes code present
+from behavior verified with live services. No user passwords, access tokens,
+or real secrets are included. Challenge evaluation marks were not found in
+the inspected repository and are NOT VERIFIED.
+
+
+1. PROJECT IN ONE MINUTE
+------------------------
+Tomato Live is a CommonJS JavaScript backend using Node.js, Express, MongoDB
+through Mongoose, Redis/BullMQ, JWT authentication, Server-Sent Events, and
+OpenAI tool calling.
+
+Main flow:
+Customer places order
+  -> signed payment webhook marks it paid
+  -> restaurant makes it READY
+  -> MongoDB transaction stores READY state and an OutboxEvent
+  -> separate outbox process publishes a BullMQ job
+  -> separate worker offers order to a nearby available rider
+  -> rider accepts within 30 seconds
+  -> customer sees order/location/ETA events over an authenticated SSE stream
+
+MongoDB is the source of truth. Redis carries queue jobs and live Pub/Sub
+events. The API does not execute rider dispatch inside the READY request.
+
+
+2. PROJECT ENTRY POINTS
+-----------------------
+src/api.js             Express app and HTTP startup
+src/outbox.js          Separate outbox polling/publication process
+src/worker.js          Separate BullMQ worker startup
+src/modules/           Feature routes, controllers, services
+models/                Mongoose schemas and indexes
+src/queues/             BullMQ producer functions
+src/config/redis.js     Redis connections
+src/utils/              JWT and ETA utilities
+scripts/simulator.js   Safe local evaluation/load simulator
+tests/                  Jest/Supertest and Node test suites
+src/docs/swagger.js    OpenAPI/Swagger, served at GET /docs
+
+This repository is backend-only. No server.js, app.js, .env automatic loader,
+restaurant CRUD module, Postman collection, or deployment-provider manifest
+was found in the pre-handbook inventory.
+
+
+3. SETUP AND ENVIRONMENT
+------------------------
+The application reads process.env directly; it does not automatically load
+a .env file. Use a MongoDB replica set or mongos for transactions and a
+Redis-compatible server for BullMQ and Pub/Sub.
+
+Required/configuration variables:
+MONGODB_URI                 Mongo replica-set URI
+REDIS_URL                   Redis connection (queue and tracking)
+JWT_SECRET                  At least 32 bytes
+PAYMENT_WEBHOOK_SECRET      HMAC secret for payment callback
+AI_API_KEY                  OpenAI key (only if support endpoint is used)
+AI_MODEL                    OpenAI model (only if support endpoint is used)
+PORT                        API port; default 3000
+ENABLE_EVAL_ENDPOINT        Must be true to enable evaluation actors; permits
+                            writes in production/Atlas too, so leave false by
+                            default and enable only intentionally
+NODE_ENV                    development/test/production
+RIDER_SEARCH_RADIUS_METERS  Rider search radius; dispatch default 5000m
+ETA_AVERAGE_SPEED_KMH       ETA speed; default 25 km/h
+ETA_DELAY_BUFFER_MINUTES    ETA extra buffer; default 2 minutes
+DISPATCH_RETRY_DELAY_MS     No-rider retry delay; default 15000 ms
+DISPATCH_MAX_RETRIES        Bounded attempts; default 10
+
+Never put real secrets in source control, screenshots or logs. Keep the eval
+endpoint disabled by default. When enabled, it can create synthetic data in
+production/Atlas as well as local databases. Customer tokens returned by
+POST /api/eval/actors can call the authenticated menu lookup:
+GET /api/eval/restaurants/:id/menu
+
+Suggested local Mongo replica-set commands (not evidence of original install):
+  New-Item -ItemType Directory -Force C:\data\tomato-live | Out-Null
+  mongod --replSet rs0 --dbpath C:\data\tomato-live --bind_ip 127.0.0.1
+  mongosh --eval "rs.initiate()"
+
+Install locked JavaScript dependencies:
+  npm ci
+
+Start each role in a separately configured PowerShell terminal:
+  npm run start:api
+  npm run start:outbox
+  npm run start:worker
+
+Swagger URL after services/API are available:
+  http://localhost:3000/docs
+
+No live startup was verified in the latest test environment.
+
+
+4. API MAP
+----------
+POST /api/auth/register                 Create customer account
+POST /api/auth/login                    Get JWT
+GET  /api/auth/me                       Read own public profile
+POST /api/orders                        Create order; Idempotency-Key required
+GET  /api/orders/:id                    Read owned/authorized order
+POST /api/orders/:id/status             State transition with role checks
+POST /api/payments/webhook              Raw-body HMAC payment callback
+POST /api/riders/:id/location           Rider location upsert
+GET  /api/riders/:id/location           Own rider or admin location read
+GET  /api/riders/:id/offers             Exact {offers:[{offer_id,order_id}]}
+POST /api/riders/:id/offers/:offerId/accept
+GET  /api/orders/:id/track              Authenticated customer SSE stream
+POST /api/support/ask                   Model tool-calling support
+GET  /api/support/orders/:id/delay-classification  Admin inspection
+POST /api/eval/actors                   Flag-gated synthetic actors
+GET  /api/eval/restaurants/:id/menu     Customer-authenticated menu IDs
+GET  /docs                              Swagger UI
+
+Send protected API JWT as:
+  Authorization: Bearer <JWT>
+
+Important actual contract detail:
+Webhook order_id is validated as a 24-hex Mongo ObjectId. Symbolic values like
+"order_101" do not resolve in this implementation.
+
+
+5. DATA AND RULES
+-----------------
+User stores normalized email, password hash and role.
+Restaurant embeds menu items and prices.
+Order stores customer/restaurant refs, item/price snapshots, total, status,
+payment state, rider assignment and dispatch state.
+Rider stores capacity, activeOrderCount and reservedOfferCount.
+RiderLocation is one mutable GeoJSON Point per rider, with lastSeenAt.
+Offer stores pending/accepted/expired lifecycle and expiry.
+Payment and WebhookEvent hold payment/event state.
+Idempotency binds customer+key+request hash to one order.
+OrderEvent records status changes and their timestamps.
+OutboxEvent durably records events to publish to worker/Redis.
+
+GeoJSON coordinate order is [longitude, latitude].
+Rider is offline for dispatch when its lastSeenAt is older than 60 seconds;
+TTL deletion is only eventual cleanup.
+Capacity available = capacity - activeOrderCount - reservedOfferCount.
+
+Order states:
+PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED
+  \          \          \
+   -> CANCELLED (only permitted actors/states)
+Order cannot be ACCEPTED unless paymentStatus is PAID.
+
+Offer capacity:
+Create offer: reserved +1
+Accept: reserved -1, active +1
+Expire: reserved -1 once
+Deliver/valid cancellation: active -1
+
+
+6. WEBHOOK, QUEUE, TRACKING AND AI
+----------------------------------
+Payment signature:
+HMAC-SHA256(secret, timestamp + "." + originalRawRequestBody)
+Header: X-Signature: t=<unix seconds>,v1=<64 hex>
+Freshness window is 300 seconds. Uses timingSafeEqual, unique event ID and
+transactional Payment/Order changes.
+
+Outbox:
+READY transaction commits state + OutboxEvent; independent process publishes
+stable-ID BullMQ job; worker validates Mongo state and dispatches. Retries are
+bounded with backoff. Redis Pub/Sub sends ephemeral order tracking events;
+initial snapshot comes from MongoDB.
+
+Tracking:
+Customer must own order and authenticate by JWT header. Use fetch streaming
+because EventSource does not support a custom Authorization header in many
+clients. Events: order.snapshot, order.updated, rider.location, order.eta.
+Heartbeat is a comment. ETA uses Haversine straight-line distance / configured
+speed + buffer; it is not road routing.
+
+AI support:
+OpenAI receives fixed tool definitions, not DB credentials or arbitrary
+Mongo queries. Backend validates tool names/arguments, binds customer identity
+from JWT, verifies order ownership and returns actual database records.
+Customer tools: get_order_status, get_rider_location, calculate_eta,
+get_delay_reason. Admin-only classification inspection is separate. If the
+provider or required tool fails, the API reports an error instead of
+fabricating a successful answer.
+
+
+7. TESTS AND ACTUAL VERIFICATION
+-------------------------------
+Latest recorded npm test result:
+  Jest/Supertest: 8 suites passed; 27 passed, 3 skipped, 0 failed
+  Node tests: 15 passed, 7 skipped, 0 failed
+  Combined: 42 passed, 10 skipped, 0 failed
+  67 JavaScript files passed node --check
+  47 non-startup application modules imported successfully
+  Swagger required paths and /docs assets verified
+  Simulator evaluation dry-run passed
+
+MongoDB replica-set, Redis/BullMQ and live SSE integration tests were skipped
+because those services were unavailable. Real transaction and concurrency
+behavior therefore remains NOT VERIFIED by this recorded run. Live OpenAI
+request and a real simulator load report were not produced.
+
+Commands:
+  npm test
+  npm run test:jest
+  npm run test:legacy
+  npm run simulate -- --dry-run --evaluation
+
+Do not run integration tests/simulator against production data.
+
+
+8. EXTERNAL TOOL/SERVICE STATUS
+-------------------------------
+NPM packages include Express, Mongoose, ioredis, BullMQ, jsonwebtoken,
+bcryptjs, Zod, OpenAI SDK, Swagger UI, Jest and Supertest.
+
+Node/npm were available in the audit terminal (Node 26.13.1, npm 11.20.0).
+MongoDB and Redis were not configured in the recorded test environment.
+OpenAI SDK is in dependencies, but live API use was not verified. VS Code is
+the current workspace editor; installer/version details were not recorded.
+Git tooling exists, but workspace root was not identified as a Git repository.
+MongoDB Compass, Redis CLI, Postman, GitHub remote, provider accounts and
+deployment host are NOT VERIFIED.
+
+
+9. HANDBOOK CHAPTERS
+--------------------
+01 Project Overview
+02 Project Setup
+03 Tools and Websites
+04 Folder and File Structure
+05 Modules and File Connections
+06 API Reference
+07 Database and Models
+08 Order Lifecycle
+09 Auth and Payment Security
+10 Dispatch Engine and Concurrency
+11 Redis, BullMQ and Transactional Outbox
+12 Rider Location and Geosearch
+13 Live Tracking and ETA
+14 AI Support and Tool Calling
+15 Testing, Debugging and Deployment
+16 Interview Preparation and Next Steps
+
+Markdown master index: docs/PROJECT_MASTER_GUIDE.md
+Detailed chapters: project-handbook/ (local-only; ignored by Git)
+Existing architecture: ARCHITECTURE.md
+Existing setup/API docs: README.md
+Actual test caveats: tests/test-report.md
+
+END OF GUIDE
