@@ -28,6 +28,11 @@ MongoDB is the source of truth for orders, payments, riders, offers, and
 outbox events. Redis transports background jobs and cross-process tracking
 events; it is not the authoritative store for assignment state.
 
+`GET /health` is an unauthenticated process-liveness check and does not probe
+MongoDB, Redis, or OpenAI. The API connects to MongoDB before it starts
+listening. Runtime configuration comes from process environment variables;
+`.env.example` documents the variables but is not loaded by the application.
+
 ## Request and event lifecycles
 
 ### HTTP request
@@ -76,7 +81,7 @@ delivery.
 
 | Path | Responsibility |
 |---|---|
-| `src/api.js` | Express setup, middleware, Swagger UI, and API startup. |
+| `src/api.js` | Express setup, `/health`, middleware, Swagger UI, and API startup. |
 | `src/modules/*` | Feature routes, controllers, and service logic. |
 | `src/models/` | Mongoose schemas, indexes, and persisted domain entities. |
 | `src/config/` | MongoDB, Redis, authentication, and runtime configuration. |
@@ -87,6 +92,11 @@ delivery.
 | `src/utils/` | Shared utilities such as ETA calculation. |
 | `scripts/` | Local operational scripts, including the bounded simulator. |
 | `tests/` | Jest/Supertest, service-backed integration, and legacy Node tests. |
+
+`npm run start:api`, `npm run start:outbox`, and `npm run start:worker` are
+separate processes. Each requires `MONGODB_URI`; the worker and outbox also
+need Redis for queue publication/consumption. `REDIS_URL` defaults to local
+Redis when unset.
 
 ## Data relationships
 

@@ -10,6 +10,7 @@ const document = {
   },
   servers: [{ url: '/', description: 'Current API origin' }],
   tags: [
+    { name: 'Health' },
     { name: 'Authentication' },
     { name: 'Orders' },
     { name: 'Riders' },
@@ -141,6 +142,27 @@ const document = {
     },
   },
   paths: {
+    '/health': {
+      get: {
+        tags: ['Health'],
+        summary: 'Check API process liveness',
+        responses: {
+          200: {
+            description: 'API process is responding.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['status'],
+                  properties: { status: { type: 'string', enum: ['ok'] } },
+                },
+                example: { status: 'ok' },
+              },
+            },
+          },
+        },
+      },
+    },
     '/api/auth/register': {
       post: {
         tags: ['Authentication'],

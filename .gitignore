@@ -1,10 +1,17 @@
 # Dependencies
-/node_modules/
+node_modules/
 
 # Local environment files and secrets
 .env
 .env.*
 !.env.example
+secrets/
+
+# Private keys and local certificates
+*.key
+*.pem
+*.p12
+*.pfx
 
 # Logs
 logs/

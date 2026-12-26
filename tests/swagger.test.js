@@ -3,6 +3,7 @@ const app = require('../src/api');
 const { document } = require('../src/docs/swagger');
 
 const requiredPaths = [
+  '/health',
   '/api/orders',
   '/api/orders/{id}/status',
   '/api/riders/{id}/location',
@@ -23,6 +24,7 @@ test('OpenAPI document lists all requested endpoint contracts', () => {
   for (const route of requiredPaths) {
     expect(document.paths).toHaveProperty(route);
   }
+  expect(document.paths['/health'].get).toBeDefined();
   expect(document.paths['/api/orders'].post).toBeDefined();
   expect(document.paths['/api/orders/{id}/status'].post).toBeDefined();
   expect(document.paths['/api/riders/{id}/location'].post).toBeDefined();
@@ -55,4 +57,10 @@ test('GET /docs serves the local Swagger UI', async () => {
   expect(initialization.status).toBe(200);
   expect(initialization.headers['content-type']).toMatch(/javascript/);
   expect(initialization.text).toContain('/api/payments/webhook');
+});
+
+test('GET /health returns the API liveness response without authentication', async () => {
+  const response = await request(app).get('/health');
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual({ status: 'ok' });
 });

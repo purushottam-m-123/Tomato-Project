@@ -58,8 +58,9 @@ npm ci
 ```
 
 The application reads configuration from process environment variables; it
-does not load a `.env` file. Keep secrets in a local environment or secret
-manager and never commit real credentials.
+does not load a `.env` file. Use [`.env.example`](./.env.example) as a variable
+template and inject the values into each process environment or a secret
+manager. Replace all secret placeholders; never commit real credentials.
 
 ## MongoDB
 
@@ -138,6 +139,9 @@ npm run start:worker
 - Worker: consumes dispatch and offer-timeout jobs.
 
 Swagger UI is at `http://localhost:3000/docs`.
+The unauthenticated liveness endpoint is `GET http://localhost:3000/health`;
+it reports whether the API process is responding, not whether MongoDB or Redis
+is healthy.
 
 ## Authentication
 
@@ -253,11 +257,13 @@ explicit `ALLOW_REMOTE_TEST_DATABASES=true` opt-in and a test-marked database
 name in the URI. Tests create unique `*_test_*` databases and drop only the
 database they created; never point them at production infrastructure.
 
-**Latest recorded test run:** Jest/Supertest 8 suites, 27 passed, 3 skipped;
-retained Node suites 15 passed, 7 skipped; combined 42 passed, 10 skipped,
-0 failed. The skipped tests are service-backed. The current environment did
-not have MongoDB/Redis configured, so real transaction, queue, and SSE
-integration behavior was not verified. See
+**Latest verified run:** after `npm ci`, Jest/Supertest completed 8 suites
+with 30 passed and 3 skipped; retained Node suites completed with 15 passed
+and 7 skipped. Combined: **45 passed, 10 skipped, 0 failed**. All 67 project
+JavaScript files passed `node --check`, and the 100-rider/300-order simulator
+dry run passed. `MONGODB_URI` and `REDIS_URL` were not configured, so the
+service-backed tests and live service startup remain unverified. Unit tests
+do not establish database concurrency safety. See
 [tests/test-report.md](./tests/test-report.md) for the recorded test details.
 
 The load simulator and safe test prerequisites are documented in

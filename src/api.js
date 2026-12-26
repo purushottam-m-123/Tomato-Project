@@ -11,6 +11,9 @@ const evalRoutes = require('./modules/eval/eval.routes');
 const swaggerDocs = require('./docs/swagger');
 
 const app = express();
+app.get('/health', (_req, res) => {
+  return res.status(200).json({ status: 'ok' });
+});
 app.use('/docs', swaggerDocs.serve, swaggerDocs.setup);
 app.use('/api/auth', authRoutes);
 app.use('/api/orders', orderRoutes);
