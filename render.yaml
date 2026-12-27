@@ -50,7 +50,6 @@ services:
     buildCommand: npm ci
     startCommand: npm run start:free
     healthCheckPath: /health
-    maxShutdownDelaySeconds: 120
     envVars:
       - fromGroup: tomato-live-free-demo-env
       - key: MONGODB_URI
