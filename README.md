@@ -45,7 +45,8 @@ behavior as unverified wherever it was not actually tested.
 
 ## Prerequisites
 
-- Node.js **20.19 or newer** (required by the installed MongoDB driver).
+- Node.js **20.19 or newer, below 27** (the supported range in
+  `package.json`; required by the MongoDB driver and bounded for Render).
 - npm.
 - MongoDB configured as a replica set for transactions.
 - Redis for BullMQ, outbox publishing, and tracking Pub/Sub.
@@ -273,20 +274,52 @@ fabricated.
 
 ## Deployment
 
+### Render (native Node.js, no Docker)
+
+The repository includes a [`render.yaml`](./render.yaml) Blueprint defining
+one Node.js web service (`npm run start:api`) and two Node.js background
+workers (`npm run start:outbox` and `npm run start:worker`). Each runs
+`npm ci`; the API health check uses `/health`. The API binds to `0.0.0.0` and
+Render's injected `PORT`. API health is a liveness check; it does not verify
+Atlas or Redis connectivity.
+
+Before deploying:
+
+1. Create a MongoDB Atlas cluster configured as a replica set and a Redis
+   service reachable from Render. Allow the Render service egress/network
+   access in each provider's access controls. Use TLS for Redis when offered.
+2. Connect the repository to Render and create services from `render.yaml`.
+   The Blueprint shares `NODE_ENV`, generated JWT/payment secrets, and runtime
+   defaults through a Render environment group. `ENABLE_EVAL_ENDPOINT` is
+   false by default.
+3. Provide the same Atlas `MONGODB_URI` and Redis `REDIS_URL` for each of the
+   three services when Render prompts for the `sync: false` variables. They
+   are deliberately not committed. Render Blueprints do not support
+   `sync: false` values in environment groups; you may instead manage them in a
+   Render environment group through the dashboard and link that group to all
+   three services.
+4. Use an Atlas URI with credentials URL-encoded as needed and the correct
+   database name. Use the Redis provider's TLS URL (`rediss://...`) when
+   applicable. Confirm both providers' IP/network allowlists admit Render.
+5. Keep `ENABLE_EVAL_ENDPOINT=false` unless synthetic actor creation in the
+   production database is explicitly intended. The application permits the
+   endpoint in production when the flag is true.
+6. Set `AI_API_KEY` in the API service only if AI support is required. Set
+   `AI_MODEL` if selecting a specific supported model.
+
+Render supplies these service environment variables to each process. The
+checked-in [`.env.example`](./.env.example) is a local development template,
+not a file loaded by the application. Never commit real credentials.
+
+### Other deployment platforms
+
 1. Deploy MongoDB as a replica set and Redis on private network segments.
 2. Provide `MONGODB_URI`, `REDIS_URL`, JWT/payment secrets, and optional AI
    credentials through the deployment platform's secret manager.
-3. Use a high-entropy `JWT_SECRET` and a dedicated payment webhook secret.
-   Rotate them using the appropriate operational procedures.
-4. Deploy the API, outbox processor, and dispatch worker as separate processes
-   or services. Scale workers independently and monitor queue failures.
-5. Put the API behind TLS termination and configure health checks, request
-   limits, graceful shutdown, and centralized structured logs.
-6. Keep `ENABLE_EVAL_ENDPOINT` unset/false by default. When explicitly enabled,
-   evaluation actor creation can write synthetic records to the configured
-   database, including production/Atlas databases.
-7. Configure OpenAI credentials only if AI support is enabled. Do not log
-   prompts, tokens, webhook bodies, or secrets.
+3. Deploy the API, outbox processor, and dispatch worker as separate
+   processes or services. Scale workers independently and monitor failures.
+4. Keep `ENABLE_EVAL_ENDPOINT` unset/false by default. Do not log prompts,
+   tokens, webhook bodies, or secrets.
 
 ## Feature completion status
 

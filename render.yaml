@@ -1,0 +1,90 @@
+envVarGroups:
+  - name: tomato-live-production
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_EVAL_ENDPOINT
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 1h
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: DISPATCH_RETRY_DELAY_MS
+        value: "15000"
+      - key: DISPATCH_MAX_RETRIES
+        value: "10"
+      - key: DISPATCH_WORKER_CONCURRENCY
+        value: "5"
+      - key: OUTBOX_POLL_MS
+        value: "1000"
+      - key: OUTBOX_BATCH_SIZE
+        value: "20"
+      - key: OUTBOX_MAX_ATTEMPTS
+        value: "10"
+      - key: OUTBOX_RETRY_CAP_MS
+        value: "60000"
+      - key: OFFER_RECOVERY_INTERVAL_MS
+        value: "10000"
+      - key: RIDER_SEARCH_RADIUS_METERS
+        value: "5000"
+      - key: ETA_AVERAGE_SPEED_KMH
+        value: "25"
+      - key: ETA_DELAY_BUFFER_MINUTES
+        value: "2"
+      - key: SUPPORT_PAYMENT_DELAY_MINUTES
+        value: "5"
+      - key: SUPPORT_PREPARATION_DELAY_MINUTES
+        value: "20"
+      - key: SUPPORT_RIDER_DELAY_MINUTES
+        value: "30"
+      - key: SUPPORT_LOCATION_STALE_SECONDS
+        value: "60"
+
+services:
+  - type: web
+    name: tomato-live-api
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm run start:api
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - fromGroup: tomato-live-production
+      - key: MONGODB_URI
+        sync: false
+        description: MongoDB Atlas replica-set connection URI.
+      - key: REDIS_URL
+        sync: false
+        description: Redis TLS connection URL supplied by your Redis provider.
+
+  - type: worker
+    name: tomato-live-outbox
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm run start:outbox
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - fromGroup: tomato-live-production
+      - key: MONGODB_URI
+        sync: false
+        description: MongoDB Atlas replica-set connection URI.
+      - key: REDIS_URL
+        sync: false
+        description: Redis TLS connection URL supplied by your Redis provider.
+
+  - type: worker
+    name: tomato-live-dispatch
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm run start:worker
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - fromGroup: tomato-live-production
+      - key: MONGODB_URI
+        sync: false
+        description: MongoDB Atlas replica-set connection URI.
+      - key: REDIS_URL
+        sync: false
+        description: Redis TLS connection URL supplied by your Redis provider.
