@@ -11,6 +11,7 @@
     "test:legacy": "node --test tests/dispatch.queue.test.js tests/dispatch.integration.test.js tests/eval.integration.test.js tests/models.test.js tests/orders.integration.test.js tests/riders.integration.test.js tests/tracking.integration.test.js tests/support.integration.test.js",
     "simulate": "node scripts/simulator.js",
     "start:api": "node src/api.js",
+    "start:free": "node src/free.js",
     "start:worker": "node src/worker.js",
     "start:outbox": "node src/outbox.js"
   },

@@ -23,6 +23,30 @@ async function connectRedis(connection) {
   if (connection.status === 'wait') {
     await connection.connect();
   }
+  if (connection.status === 'ready') {
+    return connection;
+  }
+  await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      connection.removeListener('ready', onReady);
+      connection.removeListener('end', onEnd);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onEnd = () => {
+      cleanup();
+      reject(new Error('Redis connection ended before becoming ready'));
+    };
+    connection.once('ready', onReady);
+    connection.once('end', onEnd);
+    if (connection.status === 'ready') {
+      onReady();
+    } else if (connection.status === 'end') {
+      onEnd();
+    }
+  });
   return connection;
 }
 

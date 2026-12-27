@@ -98,6 +98,38 @@ separate processes. Each requires `MONGODB_URI`; the worker and outbox also
 need Redis for queue publication/consumption. `REDIS_URL` defaults to local
 Redis when unset.
 
+## Render deployment modes
+
+The production [`render.yaml`](render.yaml) Blueprint keeps the API, Outbox,
+and dispatch worker in three services. The optional
+[`render-free.yaml`](render-free.yaml) demo Blueprint defines one Free web
+service; `src/free.js` owns the combined lifecycle without changing the
+production startup commands.
+
+The combined entrypoint validates required environment variables, connects
+MongoDB, creates the existing dispatch worker and waits for it to be ready,
+recovers a bounded batch of eligible initial READY orders, starts the existing
+Outbox processor, and then listens on `0.0.0.0` and `PORT`. Its shutdown is
+single-flight and attempts every cleanup step: stop HTTP acceptance and
+Outbox polling, close dispatch worker and queue, close tracking connections,
+and disconnect MongoDB. API liveness at `/health` does not prove that the
+database, Redis, worker, or Outbox is healthy.
+
+Startup recovery is intentionally conservative: it only queues up to 100
+paid, initially READY orders with no active assignment, pending offer, or
+unprocessed READY outbox event. Pending-offer timeout recovery is also capped
+at 100 per pass. A retry count for `RETRY_WAIT` jobs currently lives in
+BullMQ/Redis rather than MongoDB, so the combined entrypoint must not recreate
+those jobs with a reset retry count after Redis data loss. For durable
+production operation, retain the separate production services and verify
+MongoDB replica-set, Redis persistence, networking, and provider limits.
+
+The Free demo uses existing Atlas and Redis connection values entered through
+Render's Dashboard; secrets and evaluation webhook values are never stored in
+the Blueprint. Its evaluation endpoint is off by default. Free-tier sleep and
+resource limits can delay jobs and interrupt in-memory SSE sessions, so it is
+not an availability or performance guarantee.
+
 ## Data relationships
 
 ```mermaid
@@ -294,7 +326,7 @@ Admin-only delay inspection is separate from customer-facing support.
   services, but is not road-distance ETA.
 - OpenAI tool calling produces natural-language responses while backend
   ownership checks and allowlisted functions constrain data access.
-- The latest recorded automated run passed 42 tests and skipped 10
+- The latest recorded automated run passed 53 tests and skipped 10
   service-backed tests, with no failures. MongoDB/Redis concurrency and live
   integration guarantees are not claimed as runtime-verified until those tests
   pass against a real replica set and Redis instance.

@@ -258,13 +258,14 @@ explicit `ALLOW_REMOTE_TEST_DATABASES=true` opt-in and a test-marked database
 name in the URI. Tests create unique `*_test_*` databases and drop only the
 database they created; never point them at production infrastructure.
 
-**Latest verified run:** after `npm ci`, Jest/Supertest completed 8 suites
-with 30 passed and 3 skipped; retained Node suites completed with 15 passed
-and 7 skipped. Combined: **45 passed, 10 skipped, 0 failed**. All 67 project
-JavaScript files passed `node --check`, and the 100-rider/300-order simulator
-dry run passed. `MONGODB_URI` and `REDIS_URL` were not configured, so the
-service-backed tests and live service startup remain unverified. Unit tests
-do not establish database concurrency safety. See
+**Latest verified run:** after `npm ci`, Jest/Supertest completed 11 suites
+with 38 passed and 3 skipped; retained Node suites completed with 15 passed
+and 7 skipped. Combined: **53 passed, 10 skipped, 0 failed**. All changed
+JavaScript files passed `node --check`, both Render YAML files parsed and
+passed shape checks, and the 100-rider/300-order simulator dry run passed.
+`MONGODB_URI` and `REDIS_URL` were not configured, so the service-backed tests
+and live service startup remain unverified. Unit tests do not establish
+database concurrency safety. See
 [tests/test-report.md](./tests/test-report.md) for the recorded test details.
 
 The load simulator and safe test prerequisites are documented in
@@ -310,6 +311,51 @@ Before deploying:
 Render supplies these service environment variables to each process. The
 checked-in [`.env.example`](./.env.example) is a local development template,
 not a file loaded by the application. Never commit real credentials.
+
+### Separate Render Free demo
+
+For a low-volume demonstration, the repository also includes
+[`render-free.yaml`](./render-free.yaml). It creates exactly one Free Node.js
+web service and runs the API, Outbox processor, and dispatch worker together
+with `npm run start:free`. This is separate from the production
+[`render.yaml`](./render.yaml), which remains the three-service production
+deployment. Do not replace or reconfigure a production deployment to use the
+demo blueprint.
+
+To create the demo, select `render-free.yaml` as the Blueprint file in Render.
+Provide the Atlas replica-set URI and a reachable Redis URL in the Render
+Dashboard when prompted. Use a disposable demo database where practical,
+ensure Atlas/network rules allow the Render service, and keep MongoDB and Redis
+in a compatible region. The Blueprint requests Render's `free` plan, but
+account-level identity or payment-card prompts are controlled by Render and
+cannot be guaranteed by repository configuration. The blueprint generates JWT
+and payment secrets. Never put provider credentials or evaluation webhook
+values in repository files, logs, or chat. `ENABLE_EVAL_ENDPOINT` defaults to
+false. If synthetic
+actors are needed for evaluation, change that variable only in the demo
+service's Render Dashboard and understand that actor creation writes to the
+configured database.
+
+The combined process connects MongoDB, starts and verifies the dispatch
+worker, performs bounded startup recovery for eligible initial READY orders,
+starts Outbox polling, and only then binds HTTP on `0.0.0.0:$PORT`. Shutdown
+stops HTTP acceptance and Outbox polling, drains/closes the worker and queue,
+closes tracking Redis connections, then disconnects MongoDB. `/health` is
+process liveness only; it is not a MongoDB/Redis readiness check.
+
+This is a demo option, not a production substitute. Render Free services can
+sleep or be resource-constrained, causing slow first requests, delayed jobs,
+and interrupted in-memory SSE streams. Redis/BullMQ is required for dispatch
+and tracking; use a Redis service reachable from Render and check that its
+plan/limits meet the demo's needs. Startup recovery is deliberately bounded to
+100 initial READY orders and pending offer timeouts. It does not reconstruct
+lost retry counters for `RETRY_WAIT` jobs if Redis data is lost, so Redis
+persistence and service-backed recovery must be verified before relying on
+the demo for real orders.
+
+To return to the production layout, keep the production Blueprint on
+[`render.yaml`](./render.yaml) and its three separate services. Do not copy
+production environment values into source files or into the demo blueprint.
 
 ### Other deployment platforms
 

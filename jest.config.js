@@ -11,5 +11,8 @@ module.exports = {
     '<rootDir>/tests/support.test.js',
     '<rootDir>/tests/simulator.test.js',
     '<rootDir>/tests/swagger.test.js',
+    '<rootDir>/tests/free.test.js',
+    '<rootDir>/tests/dispatch.recovery.test.js',
+    '<rootDir>/tests/redis.test.js',
   ],
 };

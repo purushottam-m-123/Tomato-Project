@@ -20,6 +20,7 @@ const MAX_DISPATCH_RETRIES = Number(process.env.DISPATCH_MAX_RETRIES || 10);
 const MAX_TRANSACTION_RETRIES = 3;
 const DEFAULT_SEARCH_RADIUS_METERS = 5000;
 const MAX_RETRY_BACKOFF_MS = 60 * 1000;
+const DISPATCH_RECOVERY_BATCH_SIZE = 100;
 const OUTBOX_BATCH_SIZE = Number(process.env.OUTBOX_BATCH_SIZE || 20);
 const OUTBOX_MAX_ATTEMPTS = Number(process.env.OUTBOX_MAX_ATTEMPTS || 10);
 const OUTBOX_RETRY_CAP_MS = Number(process.env.OUTBOX_RETRY_CAP_MS || 60 * 1000);
@@ -555,10 +556,65 @@ async function recoverPendingOfferTimeouts() {
     .sort({ expiresAt: 1 })
     .select('_id expiresAt timeoutAttempt')
     .lean()
+    .limit(DISPATCH_RECOVERY_BATCH_SIZE)
     .cursor();
   let scheduled = 0;
   for await (const offer of cursor) {
     await enqueueOfferTimeout(offer);
+    scheduled += 1;
+  }
+  return scheduled;
+}
+
+async function recoverReadyDispatchOrders() {
+  const orders = await Order.find({
+    status: 'READY',
+    paymentStatus: 'PAID',
+    dispatchState: 'READY',
+    assignedRiderId: null,
+    activeOfferId: null,
+  })
+    .sort({ createdAt: 1, _id: 1 })
+    .limit(DISPATCH_RECOVERY_BATCH_SIZE)
+    .select('_id')
+    .lean();
+  if (orders.length === 0) {
+    return 0;
+  }
+
+  const orderIds = orders.map((order) => order._id);
+  const [pendingOffers, pendingOutboxEvents] = await Promise.all([
+    Offer.find({
+      orderId: { $in: orderIds },
+      status: 'PENDING',
+    })
+      .select('orderId')
+      .lean(),
+    OutboxEvent.find({
+      eventType: 'ORDER_READY_FOR_DISPATCH',
+      processedAt: null,
+      'payload.orderId': { $in: orderIds },
+    })
+      .select('payload.orderId')
+      .lean(),
+  ]);
+  const ordersWithPendingOffers = new Set(
+    pendingOffers.map((offer) => String(offer.orderId)),
+  );
+  const ordersWithPendingOutbox = new Set(
+    pendingOutboxEvents.map((event) => String(event.payload.orderId)),
+  );
+
+  let scheduled = 0;
+  for (const order of orders) {
+    const orderId = String(order._id);
+    if (
+      ordersWithPendingOffers.has(orderId) ||
+      ordersWithPendingOutbox.has(orderId)
+    ) {
+      continue;
+    }
+    await enqueueRetryDispatch(orderId, 0, 0);
     scheduled += 1;
   }
   return scheduled;
@@ -724,5 +780,6 @@ module.exports = {
   getRiderOffers,
   acceptOffer,
   recoverPendingOfferTimeouts,
+  recoverReadyDispatchOrders,
   dispatchWorkerHandler,
 };
