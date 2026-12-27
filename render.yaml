@@ -1,5 +1,5 @@
 envVarGroups:
-  - name: tomato-live-production
+  - name: tomato-live-free-demo-env
     envVars:
       - key: NODE_ENV
         value: production
@@ -44,47 +44,18 @@ envVarGroups:
 
 services:
   - type: web
-    name: tomato-live-api
+    name: tomato-live-free-demo
     runtime: node
+    plan: free
     buildCommand: npm ci
-    startCommand: npm run start:api
+    startCommand: npm run start:free
     healthCheckPath: /health
     maxShutdownDelaySeconds: 120
     envVars:
-      - fromGroup: tomato-live-production
+      - fromGroup: tomato-live-free-demo-env
       - key: MONGODB_URI
         sync: false
         description: MongoDB Atlas replica-set connection URI.
       - key: REDIS_URL
         sync: false
-        description: Redis TLS connection URL supplied by your Redis provider.
-
-  - type: worker
-    name: tomato-live-outbox
-    runtime: node
-    buildCommand: npm ci
-    startCommand: npm run start:outbox
-    maxShutdownDelaySeconds: 120
-    envVars:
-      - fromGroup: tomato-live-production
-      - key: MONGODB_URI
-        sync: false
-        description: MongoDB Atlas replica-set connection URI.
-      - key: REDIS_URL
-        sync: false
-        description: Redis TLS connection URL supplied by your Redis provider.
-
-  - type: worker
-    name: tomato-live-dispatch
-    runtime: node
-    buildCommand: npm ci
-    startCommand: npm run start:worker
-    maxShutdownDelaySeconds: 120
-    envVars:
-      - fromGroup: tomato-live-production
-      - key: MONGODB_URI
-        sync: false
-        description: MongoDB Atlas replica-set connection URI.
-      - key: REDIS_URL
-        sync: false
-        description: Redis TLS connection URL supplied by your Redis provider.
+        description: Connection URL for the existing Redis-compatible service.
